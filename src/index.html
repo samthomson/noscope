@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nostr Blocked Users</title>
+  <link href="https://cdn.jsdelivr.net/npm/tailwindcss@3.3.5/dist/tailwind.min.css" rel="stylesheet">
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script src="https://unpkg.com/@nostrify/nostrify@latest/dist/index.js"></script>
+  <script>
+    // Initialize Nostrify
+    window.addEventListener('load', () => {
+      window.nostr = window.Nostrify.create({
+        relays: [
+          'wss://relay.damus.io',
+          'wss://relay.nostr.band',
+          'wss://nos.lol'
+        ]
+      });
+    });
+  </script>
+</head>
+<body class="bg-gray-50">
+  <div id="app"></div>
+  <script type="module">
+    // Import the main app
+    import { createApp  from 'https://unpkg.com/vue@3/dist/vue.global.js';
+    import App from './App.vue';
+
+    // Create and mount the app
+    const app = createApp(App);
+    app.mount('#app');
+  </script>
+</body>
+</html>

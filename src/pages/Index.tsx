@@ -54,9 +54,7 @@ const Index = () => {
     .map(tag => tag[1])
     .filter(Boolean) || [];
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-
+  const handleSubmit = () => {
     if (!npubInput.trim()) return;
 
     try {
@@ -102,15 +100,23 @@ const Index = () => {
             <CardTitle>Enter User to Check</CardTitle>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSubmit} className="flex gap-4">
+            <div className="flex gap-4">
               <Input
                 type="text"
                 placeholder="Enter npub or nprofile..."
                 value={npubInput}
                 onChange={(e) => setNpubInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && npubInput.trim()) {
+                    handleSubmit();
+                  }
+                }}
                 className="flex-1"
               />
-              <Button type="submit" disabled={!npubInput.trim()}>
+              <Button
+                onClick={handleSubmit}
+                disabled={!npubInput.trim()}
+              >
                 Check Blocks
               </Button>
               {targetPubkey && (
@@ -118,7 +124,7 @@ const Index = () => {
                   Reset
                 </Button>
               )}
-            </form>
+            </div>
           </CardContent>
         </Card>
 

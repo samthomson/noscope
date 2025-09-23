@@ -4,13 +4,14 @@ import { nip19 } from 'nostr-tools';
 import { useQuery } from '@tanstack/react-query';
 import { useNostr } from '@/hooks/useNostr';
 import { useAuthor } from '@/hooks/useAuthor';
+import { useAppContext } from '@/hooks/useAppContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AlertCircle, Users } from 'lucide-react';
+import { AlertCircle, Users, Wifi } from 'lucide-react';
 import { genUserName } from '@/lib/genUserName';
 import type { NostrEvent } from '@nostrify/nostrify';
 
@@ -23,23 +24,80 @@ const Index = () => {
   const [npubInput, setNpubInput] = useState('');
   const [targetPubkey, setTargetPubkey] = useState<string | null>(null);
   const { nostr } = useNostr();
+  const { presetRelays } = useAppContext();
 
-  // Query for mute lists (kind 10000)
+  // Query for user's relay list (NIP-65) and mute lists
   const { data: muteEvents, isLoading: isLoadingMutes, error: muteError } = useQuery({
     queryKey: ['mutes', targetPubkey],
     queryFn: async ({ signal }) => {
       if (!targetPubkey) return [];
 
-      const events = await nostr.query([
+      // Major relays to check if no NIP-65 list found
+      const majorRelays = [
+        ...(presetRelays?.map(r => r.url) || []),
+        'wss://nos.lol',
+        'wss://relay.snort.social',
+        'wss://purplepag.es',
+        'wss://offchain.pub',
+        'wss://bitcoiner.social'
+      ];
+
+      let relaysToCheck: string[] = [];
+
+      try {
+        // First, try to get user's NIP-65 relay list
+        console.log('Fetching NIP-65 relay list for user...');
+        const relayListEvents = await nostr.query([
+          {
+            kinds: [10002],
+            authors: [targetPubkey],
+            limit: 5
+          }
+        ], {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(3000)])
+        });
+
+        if (relayListEvents.length > 0) {
+          // Get the latest relay list
+          const latestRelayList = relayListEvents.sort((a, b) => b.created_at - a.created_at)[0];
+
+          // Extract read relays (relays where user reads from)
+          const readRelays = latestRelayList.tags
+            .filter(tag => tag[0] === 'r' && (tag[2] === 'read' || !tag[2])) // read or unspecified
+            .map(tag => tag[1])
+            .filter(Boolean);
+
+          if (readRelays.length > 0) {
+            relaysToCheck = readRelays;
+            console.log(`Found ${readRelays.length} read relays from NIP-65:`, readRelays);
+          }
+        }
+      } catch (error) {
+        console.warn('Failed to fetch NIP-65 relay list:', error);
+      }
+
+      // Fall back to major relays if no NIP-65 list found
+      if (relaysToCheck.length === 0) {
+        relaysToCheck = majorRelays;
+        console.log('No NIP-65 relay list found, using major relays:', majorRelays);
+      }
+
+      // Query mute lists from the identified relays
+      console.log(`Checking mute lists on ${relaysToCheck.length} relays...`);
+
+      const relayGroup = nostr.group(relaysToCheck);
+
+      const events = await relayGroup.query([
         {
           kinds: [10000],
           authors: [targetPubkey],
           limit: 10
         }
       ], {
-        signal: AbortSignal.any([signal, AbortSignal.timeout(5000)])
+        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
       });
 
+      console.log(`Found ${events.length} mute list events`);
       return events.sort((a, b) => b.created_at - a.created_at);
     },
     enabled: !!targetPubkey,
@@ -142,6 +200,14 @@ const Index = () => {
                     <Badge variant="secondary">{blockedPubkeys.length}</Badge>
                   )}
                 </CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  {isLoadingMutes
+                    ? "Checking user's NIP-65 relay list and fetching mute lists..."
+                    : latestMuteList
+                      ? `Found mute list from ${new Date(latestMuteList.created_at * 1000).toLocaleDateString()}`
+                      : "Checked user's relays for mute lists"
+                  }
+                </p>
               </CardHeader>
               <CardContent>
                 {isLoadingMutes ? (
@@ -268,17 +334,31 @@ function BlockedUserCard({ pubkey }: { pubkey: string }) {
 // Loading Component
 function BlockedUsersLoading() {
   return (
-    <div className="space-y-4">
-      {Array.from({ length: 3 }).map((_, i) => (
-        <div key={i} className="flex items-center gap-4 p-4 border rounded-lg">
-          <Skeleton className="h-12 w-12 rounded-full" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-4 w-32" />
-            <Skeleton className="h-3 w-48" />
-          </div>
-          <Skeleton className="h-8 w-20" />
+    <div className="space-y-6">
+      <div className="text-center py-4">
+        <div className="flex items-center justify-center gap-2 text-muted-foreground mb-4">
+          <Wifi className="h-4 w-4 animate-pulse" />
+          <span className="text-sm">Checking relays for mute lists...</span>
         </div>
-      ))}
+        <div className="space-y-2 text-xs text-muted-foreground">
+          <p>1. Looking for user's NIP-65 relay list</p>
+          <p>2. Querying identified relays for mute lists</p>
+          <p>3. Processing blocked users</p>
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        {Array.from({ length: 3 }).map((_, i) => (
+          <div key={i} className="flex items-center gap-4 p-4 border rounded-lg">
+            <Skeleton className="h-12 w-12 rounded-full" />
+            <div className="flex-1 space-y-2">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-3 w-48" />
+            </div>
+            <Skeleton className="h-8 w-20" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
